@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div style="padding: 20px;">
+    <h2>Your Audit Evidence Repository</h2>
+    
+    <a href="{% url 'upload_document' %}" style="margin-bottom: 20px; display: inline-block;">
+        &larr; Upload New File
+    </a>
+
+    {% if documents %}
+        <table border="1" cellpadding="10" cellspacing="0" style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+            <thead>
+                <tr style="background-color: #ddd;">
+                    <th>Filename / Title</th>
+                    <th>Date Uploaded</th>
+                    <th>File Type</th>
+                    <th>Preview</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for doc in documents %}
+                <tr>
+                    <td>
+                        <strong>{{ doc.title }}</strong><br>
+                        <small style="color: gray;">{{ doc.file.name }}</small>
+                    </td>
+                    <td>{{ doc.uploaded_at|date:"M d, Y H:i" }}</td>
+                    <td>
+                        {% if ".pdf" in doc.file.name %} 📄 PDF
+                        {% elif ".xlsx" in doc.file.name %} 📊 Excel
+                        {% elif ".png" in doc.file.name or ".jpg" in doc.file.name %} 🖼 Image
+                        {% else %} 📁 File
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div style="max-height: 100px; overflow-y: auto; font-size: 0.8em; color: #555;">
+                            {{ doc.extracted_text|default:"No text extracted"|linebreaksbr }}
+                        </div>
+                    </td>
+                    <td>
+                        <a href="{{ doc.file.url }}" target="_blank" style="color: blue;">View File</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>No audit documents found. <a href="{% url 'upload_document' %}">Upload your first file.</a></p>
+    {% endif %}
+</div>
+{% endblock %}

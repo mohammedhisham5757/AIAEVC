@@ -1,0 +1,249 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+    <h2>Upload Financial Document</h2>
+    <p>Supported formats: PDF, Excel (.xlsx), Images (PNG, JPG)</p>
+    <form method="post" enctype="multipart/form-data" style="background: #f4f4f4; padding: 20px; border-radius: 8px;">
+        {% csrf_token %}
+        {{ form.as_p }}
+        
+        <div style="margin-top: 20px;">
+            <button type="submit" style="background-color: #4CAF50; color: white; padding: 10px 20px; border: none; cursor: pointer;">
+                Upload and Analyze
+            </button>
+            <a href="{% url 'document_list' %}" style="margin-left: 10px; text-decoration: none;">
+                <button type="button" style="background-color: #008CBA; color: white; padding: 10px 20px; border: none; cursor: pointer;">
+                    📂 Display Stored Data
+                </button>
+            </a>
+        </div>
+    </form>
+    
+    <hr style="margin: 30px 0;">
+    
+    <h3>Your Uploaded Documents</h3>
+    {% if documents %}
+        {% for doc in documents %}
+            <div style="border: 1px solid #ddd; padding: 15px; margin-bottom: 20px; border-radius: 8px;">
+                <h3>{{ doc.title }}</h3>
+                <p><small>Uploaded: {{ doc.uploaded_at|date:"M d, Y" }}</small></p>
+                <small>File: <a href="{{ doc.file.url }}" target="_blank" style="color: #008CBA;">Download</a></small>
+                <br>
+                <small style="color: gray;">
+                    Extracted Data: {{ doc.extracted_text|truncatechars:50 }}
+                </small>
+                
+                {% if doc.fraud_report %}
+                    <div style="background: {% if doc.fraud_report.is_suspicious %}#ffebee{% else %}#e8f5e9{% endif %}; padding: 10px; border-radius: 5px; margin-top: 10px;">
+                        <strong>Risk Score: {{ doc.fraud_report.risk_score }}/100</strong>
+                        <pre style="white-space: pre-wrap; font-family: sans-serif; margin-top: 5px;">{{ doc.fraud_report.findings }}</pre>
+                    </div>
+                {% else %}
+                    <small style="color: #ff9800; font-style: italic;">Processing analysis...</small>
+                {% endif %}
+                
+                <hr style="border: none; border-top: 1px solid #ddd; margin: 15px 0;">
+                
+                <div style="margin-top: 15px; background: #fff; padding: 15px; border: 1px solid #e0e0e0; border-radius: 8px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">💬 AI Auditor Chat</h4>
+                    
+                    <div id="chat-history-{{ doc.id }}" 
+                         style="height: 200px; overflow-y: auto; background: #f8f9fa; border: 1px solid #dee2e6; padding: 15px; margin-bottom: 10px; border-radius: 6px; font-family: sans-serif;">
+                        <div style="color: #6c757d; font-style: italic; font-size: 0.9em;">
+                            System: Connected to Gemini Pro + Fraud Engine.
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <input type="text" 
+                               id="chat-input-{{ doc.id }}" 
+                               placeholder="Ask about risk, duplicate entries, or audit findings..." 
+                               style="flex: 1; padding: 10px; border: 1px solid #ced4da; border-radius: 4px;">
+                        <button type="button"
+                                id="analyze-btn-{{ doc.id }}"
+                                style="background: #0d6efd; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold;">
+                            Analyze
+                        </button>
+                    </div>
+                </div>
+            </div>
+        {% endfor %}
+    {% else %}
+        <p style="color: #666; font-style: italic;">No documents uploaded yet.</p>
+    {% endif %}
+</div>
+{% endblock %}
+
+{# ========================================================================== #}
+{# JAVASCRIPT - MUST BE IN extra_js BLOCK TO LOAD AFTER DOM                  #}
+{# ========================================================================== #}
+{% block extra_js %}
+<script>
+console.log('🚀 Chatbot script loading...');
+
+// ============================================================================
+// UTILITY FUNCTIONS
+// ============================================================================
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// ============================================================================
+// MAIN CHAT FUNCTION
+// ============================================================================
+async function sendChat(docId) {
+    console.log('📨 sendChat called for doc:', docId);
+    
+    const input = document.getElementById(`chat-input-${docId}`);
+    const history = document.getElementById(`chat-history-${docId}`);
+    
+    if (!input || !history) {
+        console.error('❌ Elements not found!');
+        alert('Error: Chat interface not found');
+        return;
+    }
+    
+    const text = input.value.trim();
+    if (!text) {
+        alert("Please type a message first!");
+        return;
+    }
+    
+    console.log('📝 Message:', text);
+    
+    // Show user message
+    const userDiv = document.createElement('div');
+    userDiv.style.cssText = 'text-align: right; margin: 8px 0;';
+    userDiv.innerHTML = `<span style="background: #e9ecef; padding: 8px 12px; border-radius: 12px; display: inline-block;">${escapeHtml(text)}</span>`;
+    history.appendChild(userDiv);
+    input.value = '';
+    history.scrollTop = history.scrollHeight;
+    
+    // Show loading
+    const loadId = 'loading-' + Date.now();
+    const loadDiv = document.createElement('div');
+    loadDiv.id = loadId;
+    loadDiv.style.cssText = 'text-align: left; margin: 8px 0; color: #666;';
+    loadDiv.innerHTML = '<em>🤖 AI Auditor is thinking...</em>';
+    history.appendChild(loadDiv);
+    history.scrollTop = history.scrollHeight;
+    
+    try {
+        const formData = new FormData();
+        formData.append('message', text);
+        
+        const csrfToken = getCookie('csrftoken');
+        if (!csrfToken) {
+            throw new Error('CSRF token not found');
+        }
+        formData.append('csrfmiddlewaretoken', csrfToken);
+        
+        console.log('📡 Sending to: /chatbot/ask/' + docId + '/');
+        
+        const res = await fetch(`/chatbot/ask/${docId}/`, {
+            method: 'POST',
+            body: formData
+        });
+        
+        console.log('📥 Response status:', res.status);
+        
+        if (!res.ok) {
+            throw new Error(`Server Error: ${res.status}`);
+        }
+        
+        const data = await res.json();
+        console.log('✅ Response received');
+        
+        // Remove loading
+        const loader = document.getElementById(loadId);
+        if (loader) loader.remove();
+        
+        // Show response
+        if (data.error) {
+            const errorDiv = document.createElement('div');
+            errorDiv.style.cssText = 'color: red; padding: 8px; background: #ffebee; border-radius: 6px; margin: 8px 0;';
+            errorDiv.textContent = 'Error: ' + data.error;
+            history.appendChild(errorDiv);
+        } else if (data.response) {
+            const cleanResponse = data.response
+                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+                .replace(/\n/g, '<br>');
+            
+            const botDiv = document.createElement('div');
+            botDiv.style.cssText = 'text-align: left; margin: 8px 0;';
+            botDiv.innerHTML = `<span style="background: #e3f2fd; color: #0d47a1; padding: 8px 12px; border-radius: 12px; display: inline-block; max-width: 80%; word-wrap: break-word;">${cleanResponse}</span>`;
+            history.appendChild(botDiv);
+        }
+        
+    } catch (e) {
+        console.error('❌ Error:', e);
+        
+        const loader = document.getElementById(loadId);
+        if (loader) loader.remove();
+        
+        const errorDiv = document.createElement('div');
+        errorDiv.style.cssText = 'color: red; padding: 8px; background: #ffebee; border-radius: 6px; margin: 8px 0;';
+        errorDiv.innerHTML = `<b>Connection Failed!</b><br>${escapeHtml(e.message)}`;
+        history.appendChild(errorDiv);
+        
+        alert('Connection Failed! ' + e.message);
+    }
+    
+    history.scrollTop = history.scrollHeight;
+}
+
+// ============================================================================
+// INITIALIZE EVENT LISTENERS
+// ============================================================================
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('✅ DOM loaded, initializing...');
+    
+    {% for doc in documents %}
+    (function() {
+        const docId = {{ doc.id }};
+        const btn = document.getElementById('analyze-btn-' + docId);
+        const input = document.getElementById('chat-input-' + docId);
+        
+        if (btn) {
+            console.log('✅ Button found for doc ' + docId);
+            btn.addEventListener('click', function() {
+                console.log('🖱️ Button clicked');
+                sendChat(docId);
+            });
+        } else {
+            console.warn('⚠️ Button NOT found for doc ' + docId);
+        }
+        
+        if (input) {
+            input.addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    console.log('⏎ Enter pressed');
+                    sendChat(docId);
+                }
+            });
+        }
+    })();
+    {% endfor %}
+    
+    console.log('✅ Initialization complete!');
+});
+</script>
+{% endblock %}
