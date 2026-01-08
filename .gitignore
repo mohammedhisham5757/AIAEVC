@@ -1,0 +1,14 @@
+# Django specific
+*.log
+*.pot
+*.pyc
+__pycache__/
+db.sqlite3
+media/
+
+# Environment variables (SECURITY CRITICAL)
+.env
+
+# Virtual Environment
+venv/
+env/
